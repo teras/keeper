@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="300">
+<title>keeper</title>
+<style>
+  :root { --green: #2e9e5b; --yellow: #d9a400; --red: #d64545; --grey: #9aa0a6;
+          --bg: #fafafa; --fg: #222; --muted: #6b7280; --line: #e5e7eb; --card: #fff; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #16181c; --fg: #e6e6e6; --muted: #9aa0a6; --line: #2c3036; --card: #1e2126; }
+  }
+  body { font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg);
+         color: var(--fg); margin: 0; padding: 24px; }
+  main { max-width: 1200px; margin: 0 auto; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 28px 0 8px; display: flex; align-items: center; gap: 8px; }
+  .muted { color: var(--muted); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { font-weight: 600; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .03em; }
+  tr:last-child td { border-bottom: 0; }
+  td.msg { white-space: normal; color: var(--muted); max-width: 420px; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--grey); }
+  .green { background: var(--green); } .yellow { background: var(--yellow); } .red { background: var(--red); }
+  .strip { display: inline-flex; gap: 2px; }
+  .strip i { width: 6px; height: 14px; border-radius: 1px; background: var(--grey); }
+  .strip i.green { background: var(--green); } .strip i.yellow { background: var(--yellow); } .strip i.red { background: var(--red); }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  #stale { display: none; background: var(--red); color: #fff; padding: 10px 14px; border-radius: 8px;
+           margin: 12px 0; font-weight: 600; }
+  .problems li { margin: 3px 0; }
+  .sev-crit { color: var(--red); font-weight: 600; } .sev-warn { color: var(--yellow); font-weight: 600; }
+  .events td:first-child { color: var(--muted); }
+  nav.tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 28px 0 0; border-bottom: 1px solid var(--line); }
+  nav.tabs a { display: flex; align-items: center; gap: 7px; padding: 7px 14px; margin-bottom: -1px;
+               color: var(--muted); text-decoration: none; border: 1px solid transparent; border-bottom: 0;
+               border-radius: 8px 8px 0 0; }
+  nav.tabs a:hover { color: var(--fg); }
+  nav.tabs a.active { color: var(--fg); background: var(--card); border-color: var(--line); font-weight: 600; }
+  section.tab > h2:first-child { margin-top: 16px; }
+</style>
+</head>
+<body>
+<main>
+<h1>keeper</h1>
+<div class="muted">generated {{GENERATED}} by the watch on {{WATCHER}}</div>
+<div id="stale"></div>
+{{BODY}}
+</main>
+<script>
+  // If the watch stops, this page stops changing: say so, in red.
+  const generated = {{GENERATED_MS}};
+  function check() {
+    const min = Math.floor((Date.now() - generated) / 60000);
+    const el = document.getElementById("stale");
+    if (min > 30) {
+      el.textContent = "The watch has not run for " + (min < 120 ? min + " minutes" : Math.floor(min / 60) + " hours") +
+                       " — nothing on this page is current.";
+      el.style.display = "block";
+    }
+  }
+  check(); setInterval(check, 60000);
+
+  // Tabs: the one in the address (so it survives the refresh), or the first.
+  // Without scripts every section simply shows, one after the other.
+  const tabs = [...document.querySelectorAll("nav.tabs a")];
+  function show(id) {
+    if (!tabs.some(a => a.hash.slice(1) === id)) id = tabs[0].hash.slice(1);
+    for (const s of document.querySelectorAll("section.tab")) s.hidden = s.id !== id;
+    for (const a of tabs) a.classList.toggle("active", a.hash.slice(1) === id);
+  }
+  for (const a of tabs) a.addEventListener("click", e => {
+    e.preventDefault();
+    history.replaceState(null, "", a.hash);
+    show(a.hash.slice(1));
+  });
+  show(decodeURIComponent(location.hash.slice(1)));
+</script>
+</body>
+</html>

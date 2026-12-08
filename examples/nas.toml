@@ -1,0 +1,124 @@
+# /etc/keeper/keeper.toml of a NAS (root 0600): ZFS snapshots of its pool, the media
+# library and its own /etc to the workstation's rest-server and to a cloud;
+# the workstation's repo on its disks maintained here; its disks and services checked.
+
+host      = "nas"
+user      = "alice"
+state_dir = "/var/lib/keeper"
+cache_dir = "/var/cache/keeper"
+
+[keep.lan]
+daily   = 30
+weekly  = 8
+monthly = 12
+yearly  = 5
+
+[keep.cloud]
+within_daily   = "1m"
+within_weekly  = "6m"
+within_monthly = "3y"
+within_yearly  = "100y"
+
+[push]
+target = "sftp://alice@vps.example.org:2222//var/lib/keeper/inbox"
+probe  = { desk = "192.0.2.20" }   # the workstation sleeps: the watch asks whether it answers here
+
+# keeper kit: what is needed to restore this host, encrypted to the identity of the kits
+[kit]
+recipient = "age1ayuqv8v7nj24393engt9t5nv3v45yy5px5gxx8fwmkrwqcpes44s9me4lg"
+include   = ["/etc/ssh/ssh_host_*", "~/.ssh/authorized_keys"]
+
+# what a rebuild may lose: state these services make again (the check stays quiet about it)
+[rebuild]
+ignore = ["/var/lib/AccountsService", "/var/lib/power-profiles-daemon"]
+
+[excludes.system]
+caches = true
+paths  = [ "~/.cache", "~/.local/share/Trash" ]
+
+# the repo the workstation writes through its rest-server; maintained here, locally
+[[job]]
+name         = "maintain-desk"
+engine       = "maintain"
+user         = "alice"                    # owner of the repo (the rest-server runs as alice)
+repo         = "/tank/backup/desk"
+password     = "/etc/keeper/restic.pass"
+forget       = [ { host = "desk", tag = "home-nas", keep = "lan" } ]
+prune        = true
+check        = "1/10"
+restore_test = "1w"
+every        = "1d"
+at           = "05:00"
+
+# read-only snapshots of the repos: append-only protects them from the clients, these also
+# from mistakes here
+[[job]]
+name    = "snap-backup"
+engine  = "zfs"
+dataset = "tank/backup"
+prefix  = "keeper"
+every   = "1d"
+at      = "01:00"
+keep    = { daily = 7, weekly = 4 }
+
+[[job]]
+name   = "disk-tank"
+engine = "disk"
+path   = "/tank"
+every  = "15m"
+warn   = "85%"
+crit   = "95%"
+scrub_max_age = "40d"
+
+[[job]]
+name   = "smart"
+engine = "smart"
+every  = "1h"
+
+[[job]]
+name          = "media-lan"
+engine        = "restic"
+source        = ["/tank/media"]
+repo          = "rest:http://keeper@192.0.2.20:8000/nas"   # the workstation, append-only
+password      = "/etc/keeper/restic.pass"
+rest_password = "/etc/keeper/rest.pass"
+every         = "1d"
+at            = "15:00"
+retry         = "1h"
+
+[[job]]
+name     = "media-cloud"
+engine   = "restic"
+source   = ["/tank/media"]
+repo     = "rclone:cloud:restic/nas"
+password = "/etc/keeper/restic.pass"
+every    = "1d"
+at       = "00:30"
+retry    = "1h"
+keep     = "cloud"
+prune    = true
+
+# its own /etc and home: the rebuild of this host starts from here (and the sysinfo that
+# goes with every backup of /etc)
+[[job]]
+name          = "config-lan"
+engine        = "restic"
+source        = ["/etc", "/usr/local", "~"]
+excludes      = "system"
+repo          = "rest:http://keeper@192.0.2.20:8000/nas"
+password      = "/etc/keeper/restic.pass"
+rest_password = "/etc/keeper/rest.pass"
+every         = "1d"
+at            = "15:30"
+retry         = "1h"
+
+[[job]]
+name   = "services"
+engine = "check"
+every  = "5m"
+checks = [
+  { unit = "smbd" },
+  { unit = "nfs-server" },
+  { http = "http://127.0.0.1:8080/health", status = 200 },
+]
+failed_units = true

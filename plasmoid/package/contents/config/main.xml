@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0 http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+  <kcfgfile name=""/>
+  <group name="General">
+    <entry name="stateDir" type="String">
+      <label>keeper's state_dir: status.json and the watch's heartbeat live there</label>
+      <default>/var/lib/keeper</default>
+    </entry>
+    <entry name="snapshotsDir" type="String">
+      <label>Folder opened by the Snapshots button; empty hides it</label>
+      <default></default>
+    </entry>
+    <entry name="pageUrl" type="String">
+      <label>Address of the watch's status page; empty hides the button</label>
+      <default></default>
+    </entry>
+    <entry name="watchMaxAgeMinutes" type="Int">
+      <label>Minutes without news before the watch box turns red</label>
+      <default>45</default>
+    </entry>
+  </group>
+</kcfg>

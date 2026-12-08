@@ -1,0 +1,138 @@
+# /etc/keeper/keeper.toml of a VPS (root 0600): the watch that receives every host's status
+# and mails you; its web site, its database (dumped) and its mail store (frozen) backed up
+# locally and to a cloud; the workstation's off-site repo on its disk maintained here.
+
+host      = "vps.example.org"
+user      = "alice"
+state_dir = "/var/lib/keeper"
+cache_dir = "/var/cache/keeper"
+
+[keep.cloud]
+within_daily   = "1m"
+within_weekly  = "6m"
+within_monthly = "3y"
+within_yearly  = "100y"
+
+[excludes.web]
+caches   = true
+patterns = [ "*.log", ".cache" ]
+
+[watch]
+inbox     = "/var/lib/keeper/inbox"          # the hosts push here (sftp, as alice, who owns it)
+www       = "/var/www/keeper.example.org"    # the status page
+mail_to   = "alice@example.org"
+mail_from = "keeper@example.org"
+smtp      = "smtp://mail.example.org:587/example.org"
+smtp_user     = "keeper@example.org"
+smtp_password = "/etc/keeper/smtp.pass"
+report_at = "07:30"
+confirm   = 2                                # 2 consecutive checks before a mail
+pushover_token = "/etc/keeper/pushover.token"   # critical problems only, to the phone
+pushover_user  = "/etc/keeper/pushover.user"
+
+[watch.hosts.desk]
+max_silence = "2h"                           # not always on: the NAS says when it is asleep
+
+[watch.hosts.nas]
+max_silence = "2h"
+
+[[job]]
+name   = "watch"
+engine = "watch"
+every  = "5m"
+
+[[job]]
+name         = "maintain-repo"
+engine       = "maintain"
+user         = "alice"
+repo         = "/srv/restic/desk"
+password     = "/etc/keeper/restic.pass"
+forget       = [ { host = "desk", tag = "projects-vps", keep = "cloud" },
+                 { host = "desk", tag = "archive-vps", keep = "cloud" } ]
+prune        = true
+check        = "1/10"
+restore_test = "1w"
+every        = "1d"
+at           = "06:00"
+
+[[job]]
+name      = "disk-root"
+engine    = "disk"
+path      = "/"
+every     = "15m"
+warn_free = "10G"
+crit_free = "4G"
+
+[[job]]
+name     = "site-cloud"
+engine   = "restic"
+source   = [ "/var/www", "/etc" ]
+excludes = "web"
+repo     = "rclone:cloud:restic/vps"
+password = "/etc/keeper/restic.pass"
+keep     = "cloud"
+prune    = true
+every    = "1d"
+at       = "02:30"
+retry    = "1h"
+
+# the database, dumped to a directory the backups read (`from`): never its live files
+[[job]]
+name   = "db-export"
+engine = "command"
+source = "/var/backups/db"
+prefix = "db"
+dest   = "/var/backups/.db-frozen"
+run    = "umask 077 && runuser -u postgres -- pg_dumpall > \"$1/all.sql\""
+keep   = { last = 1 }
+every  = "1d"
+at     = "01:10"
+
+[[job]]
+name     = "db-offsite"
+engine   = "restic"
+source   = ["/var/backups/db"]
+from     = "db-export"
+repo     = "rclone:cloud:restic/vps"     # with site-cloud, which prunes it
+password = "/etc/keeper/restic.pass"
+keep     = "cloud"
+every    = "1d"
+at       = "01:20"
+retry    = "1h"
+
+# the mail store, frozen for a second (examples/freeze-service): hardlinks on the same file system
+[[job]]
+name   = "mail-snapshot"
+engine = "command"
+source = "/var/lib/mailserver"
+prefix = "mail"
+dest   = "/var/lib/.mailserver-frozen"
+run    = "/usr/local/bin/freeze-service mailserver /var/lib/mailserver \"$1\""
+keep   = { last = 1 }
+every  = "1d"
+at     = "01:40"
+
+[[job]]
+name     = "mail-offsite"
+engine   = "restic"
+source   = ["/var/lib/mailserver"]
+from     = "mail-snapshot"
+repo     = "rclone:cloud:restic/vps"
+password = "/etc/keeper/restic.pass"
+keep     = "cloud"
+every    = "1d"
+at       = "01:50"
+retry    = "1h"
+
+[[job]]
+name   = "services"
+engine = "check"
+every  = "5m"
+checks = [
+  { unit = "nginx", critical = true },
+  { unit = "mailserver", critical = true },
+  { http = "https://example.org/", status = 200 },
+  { tls = "mail.example.org:993" },
+  { tls = "mail.example.org:587", starttls = "smtp" },
+]
+failed_units = true

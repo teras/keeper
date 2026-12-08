@@ -1,0 +1,13 @@
+{
+    "KPlugin": {
+        "Id": "com.panayotis.keeper",
+        "Name": "keeper",
+        "Description": "Snapshots and backups of this host, and whether the watch is alive",
+        "Icon": "backup",
+        "Authors": [ { "Name": "teras" } ],
+        "Version": "0.1",
+        "License": "Apache-2.0"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "KPackageStructure": "Plasma/Applet"
+}

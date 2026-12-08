@@ -1,0 +1,209 @@
+# /etc/keeper/keeper.toml of a workstation (root 0600): btrfs snapshots of /home and /,
+# backups to a NAS on the LAN, to two clouds and to a VPS; its own disks and services checked.
+
+host      = "desk"
+user      = "alice"
+state_dir = "/var/lib/keeper"
+cache_dir = "/var/cache/keeper"
+
+[keep.snap]
+hourly = 24
+daily  = 7
+
+[keep.lan]
+hourly  = 24
+daily   = 30
+weekly  = 8
+monthly = 12
+yearly  = 5
+
+[keep.cloud]
+within_hourly  = "3d"
+within_daily   = "1m"
+within_weekly  = "6m"
+within_monthly = "3y"
+within_yearly  = "100y"
+
+[push]
+target = "sftp://alice@vps.example.org:2222//var/lib/keeper/inbox"
+
+[excludes.home]
+caches = true
+if_present = ".nobackup"   # an empty .nobackup in a directory keeps it out of every backup
+paths = [
+  "~/.cache", "~/.local/share/Trash", "~/Downloads",
+  # Chromium/Electron caches under ~/.config (logins stay)
+  "~/.config/**/{Cache,Code Cache,GPUCache}",
+  # what a package manager downloads again
+  "~/.gradle/{caches,wrapper,daemon,undefined-build}", "~/.m2/{repository,mvnd}",
+  "~/.npm", "~/.cargo/registry", "~/.rustup", "~/go",
+]
+patterns = [ "node_modules", ".venv", "__pycache__" ]
+
+# ~/Projects off-site: code and real work only; what is built or downloaded stays out
+[excludes.projects]
+patterns = [
+  "build", "dist",                 # build output (all gitignored)
+  "*.gguf", "*.safetensors",       # downloaded models
+]
+paths = [ "~/Projects/sdk/*.tar.*" ]
+keep = [ "~/Projects/tools/build" ]   # a script, not a build directory
+
+[[job]]
+name   = "snap-home"
+engine = "btrfs"
+source = "/home"
+prefix = "@home"
+dest   = "/mnt/data/snapshots"
+every  = "1h"
+keep   = "snap"
+
+[[job]]
+name   = "snap-root"
+engine = "btrfs"
+source = "/"
+prefix = "@"
+dest   = "/mnt/data/snapshots"
+every  = "1d"
+at     = "09:00"
+keep   = { daily = 7, weekly = 4 }
+
+[[job]]
+name          = "home-nas"
+engine        = "restic"
+source        = ["~"]
+from          = "snap-home"
+excludes      = "home"
+repo          = "rest:http://keeper@192.0.2.10:8000/desk"
+password      = "/etc/keeper/restic.pass"
+rest_password = "/etc/keeper/rest.pass"
+every         = "1h"
+
+[[job]]
+name     = "home-cloud"
+engine   = "restic"
+source   = ["~"]
+from     = "snap-home"
+excludes = "home"
+repo     = "rclone:cloud:restic/desk"
+password = "/etc/keeper/restic.pass"
+compression = "max"      # less to upload
+every    = "1d"
+at       = "18:00"
+retry    = "1h"
+keep     = "cloud"
+prune    = true
+
+[[job]]
+name     = "projects-b2"
+engine   = "restic"
+source   = ["~/Projects"]
+from     = "snap-home"
+excludes = ["home", "projects"]
+repo     = "rclone:b2remote:example-bucket/desk"
+password = "/etc/keeper/restic.pass"
+compression = "max"
+every    = "1d"
+at       = "17:00"
+retry    = "1h"
+keep     = "cloud"
+prune    = true
+warn_added = "1G"   # B2 is paid per GB: a big day names its biggest files
+
+[[job]]
+name     = "projects-vps"
+engine   = "restic"
+source   = ["~/Projects"]
+from     = "snap-home"
+excludes = ["home", "projects"]
+repo     = "sftp://alice@vps.example.org:2222//srv/restic/desk"
+password = "/etc/keeper/restic.pass"
+compression = "max"
+every    = "1d"
+at       = "17:30"
+retry    = "1h"
+
+# an archive on the data disk off-site, to the same repositories as ~/Projects; it lives on
+# /mnt/data, so it is read from snap-data, not snap-home
+[[job]]
+name     = "archive-b2"
+engine   = "restic"
+source   = ["/mnt/data/archive"]
+from     = "snap-data"
+repo     = "rclone:b2remote:example-bucket/desk"
+password = "/etc/keeper/restic.pass"
+compression = "max"
+every    = "1d"
+at       = "17:15"
+retry    = "1h"
+keep     = "cloud"      # projects-b2 prunes this repository
+
+[[job]]
+name     = "archive-vps"
+engine   = "restic"
+source   = ["/mnt/data/archive"]
+from     = "snap-data"
+repo     = "sftp://alice@vps.example.org:2222//srv/restic/desk"
+password = "/etc/keeper/restic.pass"
+compression = "max"
+every    = "1d"
+at       = "17:45"
+retry    = "1h"
+
+# second line of defence for the repos the NAS writes through this machine's rest-server:
+# append-only protects them from the NAS, these read-only snapshots also from mistakes here
+# (maintain, rm). The snapshots inside /mnt/data are nested subvolumes and stay out.
+[[job]]
+name   = "snap-data"
+engine = "btrfs"
+source = "/mnt/data"
+prefix = "data"
+dest   = "/mnt/data/snapshots"
+every  = "1d"
+at     = "09:30"                          # before maintain-nas
+keep   = { daily = 7, weekly = 4 }
+
+# the repo the NAS writes through this machine's rest-server; maintained here, locally
+[[job]]
+name         = "maintain-nas"
+engine       = "maintain"
+user         = "alice"                    # owner of the repo (the rest-server runs as alice)
+repo         = "/mnt/data/repos/nas"
+password     = "/etc/keeper/restic.pass"
+forget       = [ { host = "nas", tag = "media-lan", keep = "lan" },
+                 { host = "nas", tag = "config-lan", keep = "lan" } ]
+prune        = true
+check        = "1/10"
+restore_test = "1w"
+every        = "1d"
+at           = "10:00"                    # daytime: this machine may be off at night
+
+[[job]]
+name          = "disk-home"
+engine        = "disk"
+path          = "/home"
+every         = "15m"
+warn          = "80%"
+crit          = "90%"
+scrub_max_age = "40d"
+
+# SMART of every disk: failing verdicts, bad sectors, new reallocations, failed self-tests
+# (smartd runs the tests; its own mail ends in a local mailbox no one reads)
+[[job]]
+name   = "smart"
+engine = "smart"
+every  = "1h"
+
+# the services others rely on while this machine is on (the NAS backs up to its rest-server)
+[[job]]
+name   = "services"
+engine = "check"
+every  = "5m"
+checks = [
+  { unit = "restic-rest-server" },
+  { unit = "smartd" },
+]
+failed_units = true
+# the kernel's errors, since the console is quiet at boot; ignored: what this hardware logs at
+# every boot
+kernel_errors = { ignore = [ "ACPI BIOS Error" ] }

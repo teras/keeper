@@ -1,0 +1,21 @@
+#!/bin/bash
+# /usr/local/bin/freeze-service (root 0755): the `run` of a command job that makes a
+# consistent copy of a service's store for the backups (`from`) to read, e.g.
+#   run = "/usr/local/bin/freeze-service mailserver /var/lib/mailserver \"$1\""
+# Stops the service, hardlinks its store into $3 (an empty directory on the same file
+# system), starts it again: the service is down only for the cp -al (well under a second).
+# Hardlinks are a copy only if the store never rewrites a file it has closed (true of many
+# log-structured stores); the restore test of the repos is what proves it. The service is
+# started again whatever happens (trap), even if keeper is killed meanwhile.
+set -eu
+svc=${1:?usage: freeze-service <unit> <store directory> <empty directory on the same file system>}
+data=${2:?}
+dest=${3:?}
+
+systemctl is-active --quiet "$svc" || { echo "$svc is not running; not touching it" >&2; exit 1; }
+trap 'systemctl start "$svc"' EXIT
+systemctl stop "$svc"
+cp -al "$data"/. "$dest"/
+systemctl start "$svc"
+trap - EXIT
+systemctl is-active --quiet "$svc" || { echo "$svc did not start again" >&2; exit 1; }

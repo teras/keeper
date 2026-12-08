@@ -1,0 +1,5 @@
+/target/
+# compiled tests (scripts/test.sh builds into target/tests; these are older leftovers)
+/tests/t*
+!/tests/t*.nim
+!/tests/t*.sh

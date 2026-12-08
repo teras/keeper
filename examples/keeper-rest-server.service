@@ -1,0 +1,30 @@
+# /etc/systemd/system/keeper-rest-server.service: a restic rest-server for the other hosts'
+# backups, hardened. Adjust User/Group, the repos' directory (three places) and the address.
+# Debian names the binary restic-rest-server (and ships its own, disabled, unit: left alone);
+# Arch's package calls it rest-server.
+#
+# Append-only: clients can add data and remove their own lock files, nothing else.
+# forget/prune from a client get 403; maintenance happens locally (keeper maintain).
+# /etc/keeper/htpasswd stays root 0600: systemd hands a copy to the service.
+[Unit]
+Description=restic rest-server (append-only) for keeper
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor=/srv/restic
+
+[Service]
+User=restic
+Group=restic
+LoadCredential=htpasswd:/etc/keeper/htpasswd
+ExecStart=/usr/bin/restic-rest-server --path /srv/restic --append-only --listen 192.0.2.10:8000 --htpasswd-file ${CREDENTIALS_DIRECTORY}/htpasswd
+Restart=on-failure
+RestartSec=10s
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/srv/restic
+
+[Install]
+WantedBy=multi-user.target
